@@ -1,0 +1,79 @@
+name: Bina & terbit MieStorage
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bina APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/MieStorage-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/MieStorage-Android.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bina .exe
+        run: |
+          pip install pywebview pyinstaller
+          pyinstaller --noconfirm --onefile --windowed --name MieStorage-Windows `
+            --icon desktop/windows/miestorage.ico `
+            --add-data "desktop/index.html;." desktop/windows/main_win.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/MieStorage-Windows.exe
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bina .deb
+        run: sh desktop/linux/build-deb.sh "1.0.${{ github.run_number }}" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/MieStorage-Linux.deb
+
+  release:
+    needs: [ android, windows, linux ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: MieStorage v1.0.${{ github.run_number }}
+          make_latest: true
+          body: |
+            ## Muat turun
+            - **Android** (Android 11 ke atas): `MieStorage-Android.apk`
+            - **Windows** 10/11: `MieStorage-Windows.exe`
+            - **Linux** (Debian/Ubuntu/Cutefish): `MieStorage-Linux.deb`, pasang dengan `sudo apt install ./MieStorage-Linux.deb`
+          files: out/*

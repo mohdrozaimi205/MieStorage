@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=MieStorage
+GenericName=Penganalisis Storan
+Comment=Lihat apa yang guna ruang storan dan kosongkan cache dan Trash
+Exec=miestorage
+Icon=miestorage
+Terminal=false
+Categories=System;Utility;
+Keywords=storage;disk;cache;trash;storan;

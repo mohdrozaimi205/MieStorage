@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ms"><head><meta charset="utf-8"><title>MieStorage</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#0e0e10;color:#ececec;font-family:"Inter","Noto Sans","Ubuntu",sans-serif;user-select:none;overflow:hidden}
+.card{position:absolute;inset:14px;background:#17171a;border:1px solid #26262b;border-radius:16px;padding:22px 24px;display:flex;flex-direction:column}
+.top{display:flex;justify-content:space-between;align-items:flex-start}
+.big{font-size:30px;font-weight:600;letter-spacing:-.5px}
+.of{font-size:13px;color:#8a8a93;margin-left:6px;font-weight:400}
+.sub{font-size:13px;color:#8a8a93;margin-top:6px;height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub code{font-family:"JetBrains Mono","DejaVu Sans Mono",monospace;font-size:12px;color:#66666e;margin-left:6px}
+.btn{background:#26262c;color:#ddd;border:1px solid #34343b;border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer;font-family:inherit}
+.btn:hover{background:#303037}.btn:disabled{opacity:.4;cursor:default}
+.ghost{background:transparent;border-color:transparent;color:#9a9aa3}.ghost:hover{background:#222227}
+canvas{width:100%;height:96px;margin:18px 0 16px;display:block;cursor:pointer}
+.legend{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-flow:column;grid-template-rows:repeat(4,auto);gap:2px 18px}
+.row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:13px;cursor:pointer;transition:background .15s,opacity .2s}
+.row:hover{background:#202025}.row.on{background:#26262c}.row.dim{opacity:.45}
+.dot{width:10px;height:10px;border-radius:3px;flex:none}
+.row .n{flex:1}.row .v{color:#8a8a93;font-variant-numeric:tabular-nums}
+.det{flex:1;margin-top:12px;border-top:1px solid #24242a;padding-top:12px;overflow:hidden;min-height:60px}
+.det .hint{color:#5c5c64;font-size:12px}
+.it{display:flex;align-items:center;gap:10px;font-size:12px;padding:5px 8px;border-radius:6px}
+.it:hover{background:#1f1f24}
+.it .p{flex:1;font-family:"JetBrains Mono","DejaVu Sans Mono",monospace;color:#b8b8c0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .s{color:#8a8a93;width:72px;text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:5px;border-radius:3px;width:90px;background:#222;overflow:hidden}.bar i{display:block;height:100%}
+.foot{display:flex;align-items:center;gap:10px;border-top:1px solid #24242a;padding-top:14px;margin-top:10px;font-size:13px;color:#a9a9b2;min-height:44px}
+.foot .msg{flex:1}
+.modal{position:absolute;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;border-radius:16px}
+.modal.show{display:flex}
+.box{background:#1f1f24;border:1px solid #33333a;border-radius:14px;padding:22px;width:360px}
+.box h3{font-size:16px;font-weight:600;margin-bottom:8px}.box p{font-size:13px;color:#a9a9b2;line-height:1.5;margin-bottom:18px}
+.box .acts{display:flex;justify-content:flex-end;gap:8px}
+.danger{background:#c9413e;border-color:#c9413e;color:#fff}.danger:hover{background:#d84f4b}
+.spin{display:inline-block;width:11px;height:11px;border:2px solid #555;border-top-color:#ddd;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-1px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style></head><body>
+<div class="card">
+  <div class="top">
+    <div>
+      <div><span class="big" id="tot">0 GB</span><span class="of" id="of">daripada — digunakan</span></div>
+      <div class="sub" id="sub">Sedia untuk mengimbas</div>
+    </div>
+    <button class="btn ghost" id="rescan">&#x21bb; Imbas semula</button>
+  </div>
+  <canvas id="cv"></canvas>
+  <div class="legend" id="legend"></div>
+  <div class="det" id="det"><div class="hint">Tekan mana-mana jenis (atau bar di atas) untuk lihat fail terbesar.</div></div>
+  <div class="foot"><div class="msg" id="msg"><span class="spin"></span>Mencari benda yang boleh dikosongkan…</div><button class="btn" id="act" style="display:none"></button></div>
+  <div class="modal" id="modal"><div class="box"><h3 id="mt"></h3><p id="mp"></p>
+    <div class="acts"><button class="btn" id="mno">Batal</button><button class="btn danger" id="myes">Kosongkan</button></div></div></div>
+</div>
+<script>
+const COL={apps:'#3d8ef0',dev:'#5fae3c',photos:'#e0508a',videos:'#8a6cf0',music:'#f0a732',docs:'#22b58c',down:'#2fb8d4',cache:'#f07a36',trash:'#e8504d',system:'#8b8b93'};
+let cats=[],disk={total:0,used:0},scanning=false,sel=null,parts=[],cleaning=null,segs=[],t0=performance.now();
+const $=id=>document.getElementById(id);
+const cv=$('cv'),x=cv.getContext('2d');let W=0,H=96;
+function rs(){const r=devicePixelRatio||1;W=cv.clientWidth;cv.width=W*r;cv.height=H*r;x.setTransform(r,0,0,r,0,0)}
+addEventListener('resize',rs);rs();
+function send(o){const s=JSON.stringify(o);try{if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.app){window.webkit.messageHandlers.app.postMessage(s);return}if(window.pywebview&&window.pywebview.api){window.pywebview.api.send(s);return}}catch(e){}console.log('send',o)}
+function fmt(b){if(b>=1e9)return(b/1e9).toFixed(1)+' GB';if(b>=1e6)return Math.round(b/1e6)+' MB';if(b>0)return Math.max(1,Math.round(b/1e3))+' KB';return '0 GB'}
+function C(id){return cats.find(c=>c.id===id)}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+function legend(){
+  $('legend').innerHTML=cats.map(c=>`<div class="row" id="r-${c.id}" data-id="${c.id}"><span class="dot" style="background:${COL[c.id]}"></span><span class="n">${c.name}</span><span class="v" id="v-${c.id}">—</span></div>`).join('');
+  cats.forEach(c=>$('r-'+c.id).onclick=()=>pick(c.id));
+}
+function updRows(){cats.forEach(c=>{const r=$('r-'+c.id);if(!r)return;$('v-'+c.id).textContent=c.done?fmt(c.cur):'—';r.classList.toggle('on',sel===c.id);r.classList.toggle('dim',!!sel&&sel!==c.id)})}
+function sub(){
+  const s=$('sub');
+  if(sel){const c=C(sel);s.innerHTML=`<span style="color:${COL[c.id]}">&#9679;</span> <b style="font-weight:500;color:#ddd">${c.name}</b> &nbsp;${fmt(c.size)} &nbsp;<span style="color:#77777f">${esc(c.desc)}</span>`;return}
+  if(cleaning){s.innerHTML=`<span class="spin"></span>${cleaning==='cache'?'Membersih cache':'Mengosongkan Trash'}<code>${cleaning==='cache'?'~/.cache':'~/.local/share/Trash'}</code>`;return}
+  if(scanning){s.innerHTML=`Mengira<code id="path">${esc(window._path||'')}</code>`;return}
+  s.textContent=disk.total?fmt(Math.max(0,disk.total-disk.used))+' masih kosong':'Sedia untuk mengimbas';
+}
+function pick(id){if(scanning)return;sel=sel===id?null:id;updRows();sub();details()}
+function details(){
+  const d=$('det');
+  if(!sel){d.innerHTML='<div class="hint">Tekan mana-mana jenis (atau bar di atas) untuk lihat fail terbesar.</div>';return}
+  const c=C(sel);
+  if(c.id==='system'){d.innerHTML='<div class="hint">Data sistem: log, swap, fail Linux dan ruang yang tak masuk kategori lain. Lebih selamat dibiarkan.</div>';return}
+  if(!c.items||!c.items.length){d.innerHTML='<div class="hint">Tiada fail dalam kategori ini.</div>';return}
+  const mx=c.items[0].size||1;
+  d.innerHTML=c.items.map((it,i)=>`<div class="it"><span class="p">${esc(it.path)}</span><span class="bar"><i style="width:${Math.max(3,it.size/mx*100)}%;background:${COL[c.id]}"></i></span><span class="s">${fmt(it.size)}</span><button class="btn ghost" data-i="${i}">Buka</button></div>`).join('');
+  d.querySelectorAll('button').forEach(b=>b.onclick=()=>send({action:'open',path:c.items[+b.dataset.i].path}));
+}
+const MIN=200e6;
+function suggest(){
+  const m=$('msg'),a=$('act');a.style.display='none';
+  if(scanning){m.innerHTML='<span class="spin"></span>Mencari benda yang boleh dikosongkan…';return}
+  if(cleaning){m.innerHTML='<span class="spin"></span>Sedang mengosongkan…';return}
+  const ca=C('cache'),tr=C('trash');
+  if(ca&&ca.size>MIN&&!ca.cleaned){m.innerHTML=`<span style="color:${COL.cache}">&#9632;</span> Cache guna ${fmt(ca.size)}. App akan bina semula bila perlu.`;a.textContent='Kosongkan cache';a.style.display='';a.onclick=()=>ask('cache');return}
+  if(tr&&tr.size>1e6){m.innerHTML=`<span style="color:${COL.trash}">&#9632;</span> Trash simpan ${fmt(tr.size)} fail yang awak dah padam.`;a.textContent='Kosongkan Trash';a.style.display='';a.onclick=()=>ask('trash');return}
+  m.innerHTML='<span style="color:#5fae3c">&#10003;</span> Tiada lagi yang perlu dikosongkan sekarang.';
+}
+function ask(id){
+  const c=C(id);$('mt').textContent=id==='cache'?'Kosongkan cache?':'Kosongkan Trash?';
+  $('mp').textContent=id==='cache'?`${fmt(c.size)} fail sementara akan dipadam. App mungkin lambat sedikit kali pertama dibuka semula. Mungkin minta kata laluan untuk cache apt.`:`${fmt(c.size)} fail dalam Trash akan dipadam selamanya dan tak boleh dikembalikan.`;
+  $('modal').classList.add('show');
+  $('myes').onclick=()=>{$('modal').classList.remove('show');cleaning=id;sel=null;c.tgt=c.size*0.04;updRows();details();sub();suggest();send({action:'clean',id})};
+}
+$('mno').onclick=()=>$('modal').classList.remove('show');
+$('rescan').onclick=()=>{if(!scanning&&!cleaning)send({action:'scan'})};
+cv.onclick=e=>{const b=cv.getBoundingClientRect(),mx=e.clientX-b.left;for(const s of segs)if(mx>=s[0]&&mx<s[1]){pick(s[2]);break}};
+
+function onMsg(m){
+  if(m.type==='start'){disk=m.disk;scanning=true;sel=null;$('rescan').disabled=true;
+    cats=m.cats.concat([{id:'system',name:'System data',desc:'Log, swap dan fail sistem Linux'}]).map(c=>({...c,size:0,cur:0,tgt:0,items:[],done:false}));
+    $('of').textContent='daripada '+fmt(disk.total)+' digunakan';legend();updRows();details();sub();suggest()}
+  else if(m.type==='progress'){window._path=m.path;sub()}
+  else if(m.type==='cat'){const c=C(m.id);c.size=c.tgt=m.size;c.items=m.items;c.done=true}
+  else if(m.type==='done'){disk=m.disk;const s=C('system');s.size=s.tgt=m.system;s.done=true;scanning=false;$('rescan').disabled=false;sub();suggest()}
+  else if(m.type==='cleaned'){const c=C(m.id);c.size=c.tgt=m.size;c.items=m.items;c.cleaned=true;disk=m.disk;cleaning=null;
+    $('sub').innerHTML=`<span style="color:#5fae3c">&#10003;</span> ${fmt(m.freed)} dibebaskan &nbsp;<span style="color:#77777f">${fmt(Math.max(0,disk.total-disk.used))} kini kosong</span>`;
+    setTimeout(()=>{if(!sel&&!cleaning&&!scanning)sub()},4000);suggest()}
+}
+
+const CELL=6,GAP=2,TOP=6;
+function hash(i,j){let h=(i*374761393+j*668265263)|0;h=(h^(h>>13))*1274126177|0;return((h^(h>>16))>>>0)/4294967296}
+function frame(now){
+  const t=(now-t0)/1000;x.clearRect(0,0,W,H);
+  const rows=Math.floor((H-TOP*2+GAP)/(CELL+GAP)),cols=Math.floor((W+GAP)/(CELL+GAP));
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){x.fillStyle=hash(i,j)<.5?'#1f1f23':'#222227';x.fillRect(i*(CELL+GAP),TOP+j*(CELL+GAP),CELL,CELL)}
+  if(disk.total){
+    const sc=W/disk.total;let sx=0;segs=[];
+    cats.forEach(c=>{
+      const d=c.tgt-c.cur,prev=c.cur;
+      if(Math.abs(d)>c.tgt*0.002+1e5)c.cur+=d*(d<0?0.035:0.07);else c.cur=c.tgt;
+      const w=c.cur*sc,col=COL[c.id];
+      if(c.cur<prev-1e5){const ex=sx+w;for(let n=0;n<6;n++)parts.push({x:ex-Math.random()*8,y:TOP+Math.random()*(H-TOP*2),vx:Math.random()*1.8-.4,vy:-Math.random()*1.8-.2,l:1,c:col})}
+      if(w>=1){
+        segs.push([sx,sx+w,c.id]);
+        const dim=sel&&sel!==c.id,on=sel===c.id,i0=Math.ceil(sx/(CELL+GAP)),i1=Math.floor((sx+w-CELL)/(CELL+GAP));
+        x.fillStyle=col;
+        for(let i=i0;i<=i1;i++)for(let j=0;j<rows;j++){
+          const h=hash(i,j),tw=.5+.5*Math.sin(t*(1.5+h*3)+h*40);
+          let a=dim?.13:(on?.75+.25*tw:.38+.35*h+(h>.92?.27*tw:0));
+          x.globalAlpha=a;x.fillRect(i*(CELL+GAP),TOP+j*(CELL+GAP),CELL,CELL);
+          if(!dim&&h>.985&&tw>.8){x.globalAlpha=tw*.9;x.fillStyle='#fff';x.fillRect(i*(CELL+GAP)+1,TOP+j*(CELL+GAP)+1,CELL-2,CELL-2);x.fillStyle=col}
+        }
+        x.globalAlpha=dim?.25:(on?1:.7);x.strokeStyle=col;x.lineWidth=on?2:1.2;
+        if(w>4){x.beginPath();x.roundRect?x.roundRect(sx+1,2,w-2,H-4,5):x.rect(sx+1,2,w-2,H-4);x.stroke()}
+        x.globalAlpha=1;
+      }
+      sx+=w;
+    });
+    if(scanning){const g=x.createLinearGradient(sx-40,0,sx+6,0);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(255,255,255,'+(.35+.2*Math.sin(t*6))+')');x.fillStyle=g;x.fillRect(Math.max(0,sx-40),2,46,H-4)}
+    const used=cats.reduce((a,c)=>a+c.cur,0);$('tot').textContent=fmt(used);
+  }
+  parts=parts.filter(q=>q.l>0);
+  parts.forEach(q=>{q.x+=q.vx;q.y+=q.vy;q.vy+=.03;q.l-=.018;x.globalAlpha=Math.max(0,q.l);x.fillStyle=q.c;x.fillRect(q.x,q.y,2.5,2.5)});
+  x.globalAlpha=1;updRows();requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+let started=false;function boot(){if(started)return;if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.app||window.pywebview&&window.pywebview.api){started=true;send({action:'scan'})}}
+addEventListener('load',()=>setTimeout(boot,300));addEventListener('pywebviewready',boot);
+</script></body></html>
